@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>かんたん天気予報（7日間）</title>
+  <style>
+    /* ベース */
+    :root {
+      --bg: #0f172a;
+      --card: #111827;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --today: #22c55e;
+      --danger: #f87171;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans JP", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+      background: radial-gradient(1200px 800px at 20% -10%, #1f2937, transparent), var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    /* ヘッダー検索 */
+    header {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 14px;
+      backdrop-filter: blur(8px);
+    }
+    .inputs {
+      display: grid;
+      gap: 8px;
+      grid-template-columns: 1fr 140px 120px;
+    }
+    input, button, select {
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(17,24,39,0.7);
+      color: var(--text);
+      padding: 0 12px;
+      outline: none;
+    }
+    button {
+      background: linear-gradient(180deg, #0891b2, #0369a1);
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .hint { color: var(--muted); font-size: 12px; }
+
+    /* ステータス */
+    .status {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 14px;
+      min-height: 20px;
+    }
+
+    /* 概要カード */
+    .summary {
+      margin-top: 16px;
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1.2fr 0.8fr;
+    }
+    .card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      letter-spacing: .02em;
+      margin-bottom: 8px;
+    }
+    .title .badge {
+      font-size: 12px;
+      color: #0b1021;
+      background: var(--accent);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .today-highlight {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 20px;
+    }
+    .today-temp {
+      font-size: 34px;
+      font-weight: 800;
+    }
+    .kpi {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin-top: 8px;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* 週間グリッド */
+    .grid {
+      margin-top: 16px;
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(7, 1fr);
+    }
+    .day {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+    }
+    .day .dow { color: var(--muted); font-size: 12px; }
+    .day .date { font-weight: 700; margin: 4px 0; }
+    .icon { font-size: 22px; }
+    .temp { margin-top: 8px; font-weight: 700; }
+    .hum { color: var(--muted); font-size: 12px; }
+
+    .today {
+      outline: 2px solid var(--today);
+      box-shadow: 0 0 0 4px rgba(34,197,94,0.15);
+    }
+    .holiday {
+      border-color: rgba(248,113,113,0.5);
+      box-shadow: 0 0 0 3px rgba(248,113,113,0.12) inset;
+    }
+
+    /* レスポンシブ */
+    @media (max-width: 900px) {
+      .summary { grid-template-columns: 1fr; }
+      .grid { grid-template-columns: repeat(3, 1fr); }
+      .inputs { grid-template-columns: 1fr 130px; }
+      .country-wrap { display: none; }
+    }
+    @media (max-width: 520px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="inputs">
+        <input id="city" type="text" placeholder="都市名を入力（例：Tokyo, Osaka, Sapporo, Kyoto）" autocomplete="off">
+        <div class="country-wrap">
+          <select id="country">
+            <option value="">国コード（任意）</option>
+            <option value="JP">JP（日本）</option>
+            <option value="US">US（アメリカ）</option>
+            <option value="GB">GB（イギリス）</option>
+            <option value="FR">FR（フランス）</option>
+            <option value="DE">DE（ドイツ）</option>
+            <option value="CN">CN（中国）</option>
+            <option value="KR">KR（韓国）</option>
+            <option value="AU">AU（オーストラリア）</option>
+          </select>
+        </div>
+        <button id="search">天気を取得</button>
+      </div>
+      <div class="hint">ヒント：都市名だけでもOK。国コードを指定すると精度が上がることがあります。</div>
+      <div id="status" class="status"></div>
+    </header>
+
+    <section class="summary">
+      <div class="card">
+        <div class="title">現在の状況 <span class="badge">Today</span></div>
+        <div id="current" class="today-highlight">
+          <div class="icon">⛅</div>
+          <div>
+            <div id="current-desc">-</div>
+            <div class="kpi">
+              <div>気温 <span id="current-temp" class="today-temp">-</span>°C</div>
+              <div>体感 <span id="current-app">-</span>°C</div>
+              <div>湿度 <span id="current-hum">-</span>%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="title">今日の情報 <span class="badge">Extra</span></div>
+        <div id="holiday-box">祝日判定: <span id="holiday">-</span></div>
+        <div style="margin-top:8px">今日の運勢: <span id="fortune">-</span></div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <div class="title">7日間の予報</div>
+      <div id="forecast" class="grid"></div>
+    </section>
+
+    <footer style="margin-top:16px; color: var(--muted); font-size: 12px;">
+      天気データ: <a href="https://open-meteo.com" target="_blank" rel="noreferrer">Open‑Meteo</a> / 祝日データ: <a href="https://date.nager.at" target="_blank" rel="noreferrer">Nager.Date</a>
+    </footer>
+  </div>
+
+  <script>
+    // 天気コード → 絵文字/説明
+    const WEATHER = {
+      0: ["☀️","快晴"], 1: ["🌤️","晴れ"], 2: ["⛅","薄曇り"], 3: ["☁️","くもり"],
+      45: ["🌫️","霧"], 48: ["🌫️","霧"],
+      51: ["🌦️","霧雨弱"], 53: ["🌦️","霧雨"], 55: ["🌦️","霧雨強"],
+      56: ["🌧️","着氷性霧雨"], 57: ["🌧️","着氷性霧雨強"],
+      61: ["🌧️","雨弱"], 63: ["🌧️","雨"], 65: ["🌧️","雨強"],
+      66: ["🌨️","着氷性雨"], 67: ["🌨️","着氷性雨強"],
+      71: ["🌨️","雪弱"], 73: ["🌨️","雪"], 75: ["🌨️","雪強"], 77: ["🌨️","雪粒"],
+      80: ["🌦️","にわか雨弱"], 81: ["🌦️","にわか雨"], 82: ["🌧️","にわか雨強"],
+      85: ["🌨️","にわか雪弱"], 86: ["🌨️","にわか雪強"],
+      95: ["⛈️","雷雨"], 96: ["⛈️","雹を伴う雷雨"], 97: ["⛈️","雹を伴う雷雨"]
+    };
+
+    const el = (id) => document.getElementById(id);
+    const status = el('status');
+
+    function setStatus(msg) {
+      status.textContent = msg || '';
+    }
+
+    function formatDateISO(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return \`\${y}-\${m}-\${day}\`;
+    }
+
+    function getFortune() {
+      const list = [
+        ["大吉","🥳 とても良い日。新しいことに挑戦を。"],
+        ["中吉","😊 まずまず順調。基本を大切に。"],
+        ["小吉","🙂 穏やかに進展。焦らず一歩ずつ。"],
+        ["吉","😌 安定運。周囲との調和を意識。"],
+        ["末吉","🪄 小さな工夫で好転。"],
+        ["凶","⚠️ 無理は禁物。丁寧さを心がけて。"]
+      ];
+      const pick = list[Math.floor(Math.random()*list.length)];
+      return \`\${pick[0]} \${pick[1]}\`;
+    }
+
+    function wIcon(code){ return (WEATHER[code] || ["❔","不明"])[0]; }
+    function wDesc(code){ return (WEATHER[code] || ["❔","不明"])[1]; }
+
+    async function geocode(city, countryCode) {
+      const params = new URLSearchParams({ name: city, count: "1", language: "ja" });
+      if (countryCode) params.set("country", countryCode);
+      const url = \`https://geocoding-api.open-meteo.com/v1/search?\${params}\`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("位置検索に失敗しました");
+      const data = await res.json();
+      if (!data.results || data.results.length === 0) throw new Error("場所が見つかりませんでした");
+      const r = data.results[0];
+      return {
+        name: r.name,
+        country: r.country,
+        country_code: r.country_code,
+        lat: r.latitude,
+        lon: r.longitude,
+        timezone: r.timezone
+      };
+    }
+
+    async function fetchWeather(lat, lon, timezone) {
+      // 日次: 天気コード/最高/最低/日平均湿度, 時次: 湿度（fallback計算用）
+      const url = new URL("https://api.open-meteo.com/v1/forecast");
+      const params = {
+        latitude: lat,
+        longitude: lon,
+        timezone: timezone || "auto",
+        daily: "weathercode,temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean",
+        hourly: "relative_humidity_2m,temperature_2m",
+        current: "temperature_2m,apparent_temperature,relative_humidity_2m,weathercode"
+      };
+      Object.entries(params).forEach(([k,v]) => url.searchParams.set(k, v));
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("天気取得に失敗しました");
+      return await res.json();
+    }
+
+    async function fetchHolidays(year, countryCode) {
+      if (!countryCode) return [];
+      const res = await fetch(\`https://date.nager.at/api/v3/PublicHolidays/\${year}/\${countryCode}\`);
+      if (!res.ok) return [];
+      return await res.json();
+    }
+
+    function computeDailyHumidityMean(datesISO, hourlyTimes, hourlyHum) {
+      // ISO日付配列に対し、時次湿度からその日の平均を計算（フォールバック用）
+      const byDay = {};
+      hourlyTimes.forEach((t, i) => {
+        const day = t.slice(0,10);
+        (byDay[day] ||= []).push(hourlyHum[i]);
+      });
+      return datesISO.map(d => {
+        const arr = byDay[d] || [];
+        if (!arr.length) return null;
+        const avg = arr.reduce((a,b)=>a+b,0)/arr.length;
+        return Math.round(avg);
+      });
+    }
+
+    function renderCurrent(current) {
+      el('current-temp').textContent = Math.round(current.temperature_2m ?? 0);
+      el('current-app').textContent = Math.round(current.apparent_temperature ?? current.temperature_2m ?? 0);
+      el('current-hum').textContent = Math.round(current.relative_humidity_2m ?? 0);
+      el('current-desc').textContent = wDesc(current.weathercode);
+      el('current').querySelector('.icon').textContent = wIcon(current.weathercode);
+    }
+
+    function renderForecast(daily, dailyHum, todayISO, holidaysSet) {
+      const root = el('forecast');
+      root.innerHTML = '';
+      const dow = ["日","月","火","水","木","金","土"];
+      daily.time.forEach((iso, i) => {
+        const d = new Date(iso);
+        const isToday = iso === todayISO;
+        const isHoliday = holidaysSet.has(iso);
+        const code = daily.weathercode[i];
+        const max = Math.round(daily.temperature_2m_max[i]);
+        const min = Math.round(daily.temperature_2m_min[i]);
+        const hum = dailyHum[i] != null ? dailyHum[i] : "-";
+
+        const div = document.createElement('div');
+        div.className = 'day' + (isToday ? ' today' : '') + (isHoliday ? ' holiday' : '');
+        div.innerHTML = \`
+          <div class="dow">\${dow[d.getDay()]}曜日</div>
+          <div class="date">\${iso}</div>
+          <div class="icon">\${wIcon(code)}</div>
+          <div>\${wDesc(code)}</div>
+          <div class="temp">\${min}° / \${max}°</div>
+          <div class="hum">平均湿度: \${hum}%</div>
+          \${isHoliday ? '<div style="margin-top:6px;color:#fca5a5;font-weight:700">祝日</div>' : ''}
+        \`;
+        root.appendChild(div);
+      });
+    }
+
+    function renderHolidayToday(holidaysSet, todayISO, allHolidays) {
+      const todayHoliday = allHolidays.find(h => h.date === todayISO);
+      if (todayHoliday) {
+        el('holiday').textContent = \`\${todayHoliday.localName}（\${todayHoliday.name}）\`;
+        el('holiday').style.color = 'var(--danger)';
+      } else {
+        el('holiday').textContent = '該当なし';
+        el('holiday').style.color = '';
+      }
+    }
+
+    async function onSearch() {
+      const city = el('city').value.trim();
+      const country = el('country').value.trim().toUpperCase() || '';
+      if (!city) { setStatus('都市名を入力してください'); return; }
+
+      setStatus('位置情報を検索中…');
+      el('search').disabled = true;
+      try {
+        const loc = await geocode(city, country);
+        setStatus(\`「\${loc.name}, \${loc.country}」の予報を取得中…\`);
+        const wx = await fetchWeather(loc.lat, loc.lon, loc.timezone);
+
+        // 祝日
+        const year = new Date().getFullYear();
+        const holidays = await fetchHolidays(year, loc.country_code);
+        const holidaysSet = new Set(holidays.map(h => h.date));
+
+        // 湿度（daily に mean が来ないときに備えて時次から計算）
+        let dailyHum = wx.daily?.relative_humidity_2m_mean || [];
+        if (!dailyHum || dailyHum.length === 0) {
+          dailyHum = computeDailyHumidityMean(wx.daily.time, wx.hourly.time, wx.hourly.relative_humidity_2m);
+        }
+
+        // 描画
+        const todayISO = formatDateISO(new Date(wx.current.time || Date.now()));
+        renderCurrent(wx.current);
+        renderForecast(wx.daily, dailyHum, todayISO, holidaysSet);
+        renderHolidayToday(holidaysSet, todayISO, holidays);
+
+        // 運勢
+        el('fortune').textContent = getFortune();
+
+        setStatus(\`更新完了: \${loc.name} (\${loc.country_code})\`);
+      } catch (e) {
+        console.error(e);
+        setStatus('エラー: ' + (e?.message || '取得に失敗しました'));
+      } finally {
+        el('search').disabled = false;
+      }
+    }
+
+    // 初期動作
+    document.getElementById('search').addEventListener('click', onSearch);
+    document.getElementById('city').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') onSearch();
+    });
+
+    // 初回は Tokyo を例に自動ロード
+    window.addEventListener('load', () => {
+      el('city').value = 'Tokyo';
+      el('country').value = 'JP';
+      onSearch();
+    });
+  </script>
+</body>
+</html>
